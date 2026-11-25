@@ -490,10 +490,12 @@ function plan(ts){
   const cr=c=>({A:0,B:1,C:2}[c]??3);
   const alDia=t=>t.est==='Vencida'?1:0;   // primero lo que toca esta semana (no se atrasa), después recuperar lo vencido
   cand.sort((a,b)=>((b.diaria?1:0)-(a.diaria?1:0)) || (cr(a.e.criticidad)-cr(b.e.criticidad)) || (alDia(a)-alDia(b)) || ((b.ciclos||0)-(a.ciclos||0)) || ((a.dias??0)-(b.dias??0)));
-  let acc=0; const dentro=[], fuera=[];
+  // Siempre entran: diarias, lo ya registrado esta semana y lo que vence esta semana.
+  // Las horas que sobran se usan para recuperar vencidas (primero A).
+  let acc=0, hecho=0; const dentro=[], fuera=[];
   for(const t of cand){const m=(t.min||MIN_DEF)*(t.diaria?6:1);   // las diarias reservan 6 días de la semana
-    if(t.diaria || t.reg || acc+m<=capH()*60){dentro.push(t);acc+=m} else fuera.push(t)}
-  return {dentro,fuera,min:acc};
+    if(t.diaria || t.reg || t.est==='Por vencer' || acc+m<=capH()*60){dentro.push(t);acc+=m; if(t.reg&&t.reg.resultado==='Realizada') hecho+=m} else fuera.push(t)}
+  return {dentro,fuera,min:acc,hecho,pend:acc-hecho};
 }
 
 /* ---------------- vistas ---------------- */
@@ -627,10 +629,11 @@ function vResumen(){
     <tbody>${tr('A · detiene la línea',A)}${tr('B · afecta recuperación',B)}</tbody></table></div>
     <p class="card-note">Esta semana: ${semH} tareas realizadas y ${semN} no realizadas. El atraso en horas usa el tiempo de cada tarea, o ${MIN_DEF} min cuando falta.</p></section>
   <section class="card"><div class="card-head"><span class="fmtNum">02</span><h2>Carga de la semana</h2><span class="tag">${capH()} h disponibles</span></div>
-    <div class="kpis"><div class="kpi"><div class="n">${p.dentro.length}</div><div class="l">Tareas en el plan</div></div>
-    <div class="kpi"><div class="n">${(p.min/60).toFixed(1)} h</div><div class="l">Horas planificadas</div></div>
+    <div class="kpis"><div class="kpi"><div class="n">${(p.hecho/60).toFixed(1)} h</div><div class="l">Ya realizadas</div></div>
+    <div class="kpi"><div class="n">${(p.pend/60).toFixed(1)} h</div><div class="l">Pendientes del plan</div></div>
     <div class="kpi bad"><div class="n">${p.fuera.length}</div><div class="l">Vencidas que no caben</div></div></div>
-    <div class="cap"><div class="caprow"><span>Horas planificadas <b>${(p.min/60).toFixed(1)} h</b> de <b>${capH()} h</b> disponibles</span></div><div class="bar"><span style="width:${Math.min(100,p.min/(capH()*60)*100)}%"></span></div></div>
+    <div class="cap"><div class="caprow"><span>Realizadas <b>${(p.hecho/60).toFixed(1)} h</b> + pendientes <b>${(p.pend/60).toFixed(1)} h</b> = <b>${(p.min/60).toFixed(1)} h</b> de ${capH()} h disponibles</span></div><div class="bar"><span style="width:${Math.min(100,p.min/(capH()*60)*100)}%"></span></div></div>
+    <p class="card-note">Siempre entran las tareas que vencen esta semana. Con las horas que sobran se recuperan vencidas, primero las de equipos A. ${M.ts.filter(t=>t.activa&&!t.min).length} tareas no tienen tiempo en la planilla y se cuentan como ${MIN_DEF} min.</p>
     ${p.fuera.length?`<div class="notice"><b>${p.fuera.length} tareas vencidas no caben esta semana</b> (≈${Math.round(fueraMin/60)} h): ${Object.entries(fueraEq).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([n,c])=>`${esc(n)} ${c}`).join(', ')}${Object.keys(fueraEq).length>4?'…':''}. Pasan solas a las semanas siguientes.</div>`:''}
   </section>
   <section class="card"><div class="card-head"><span class="fmtNum">03</span><h2>Motivos de no ejecución</h2><span class="tag">Últimos 30 días</span></div>
