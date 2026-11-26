@@ -369,6 +369,7 @@ table.sum td.ok{ color:var(--green) }
     <div class="chart" id="chart-pal"></div>
     <div class="chart" id="chart-hrs"></div>
     <div class="chart" id="chart-causas"></div>
+    <div class="chart" id="chart-otras"></div>
 
     <p class="note" id="sum-note"></p>
   </section>
@@ -468,7 +469,7 @@ table.sum td.ok{ color:var(--green) }
    Everything is kept on the phone first and mirrored to the spreadsheet;
    records are merged, never replaced (see the sync section).
    ══════════════════════════════════════════════════════════════════════════ */
-const VERSION = 'cdr v38 · 17-11-2026';
+const VERSION = 'cdr v39 · 26-11-2026';
 
 /* Paste here the /exec address of the CDR Apps Script, once deployed. */
 const SHEET_URL = 'https://script.google.com/macros/s/AKfycbzen-izyNo_z5WRDLZGQlUJjT0STa2_WUCvUDX30AVNM4ECEfRC3DJPjUNfeYami2n3Bg/exec';
@@ -1331,7 +1332,7 @@ function renderSummary(){
   });
   drawBars(document.getElementById('chart-hrs'), {
     title: avg ? 'Horas por actividad (promedio por día)' : 'Horas por actividad',
-    sub: 'Cuánto tiempo estuvo el cargador en cada cosa · toca una barra para ver sus causas de detención',
+    sub: 'Cuánto tiempo estuvo el cargador en cada cosa · toca una barra para ver sus causas de detención y otras actividades',
     legend: GROUPS,
     pick: i=>pickCause(bs[i]),
     selected: causeSel && causeSel.period === period ? bs.findIndex(k=>k.a === causeSel.a) : -1,
@@ -1342,6 +1343,7 @@ function renderSummary(){
         tip: `${k.tip}: ` + parts.filter(q=>q.v > 0.005).map(q=>`${q.name} ${hrs(q.v*3600000)}`).join(' · ') || 'sin registro' } }),
   });
   drawCauses(document.getElementById('chart-causas'), bs[0].a, Math.min(bs[bs.length-1].b, addDays(dayStart(now),1)));
+  drawOthers(document.getElementById('chart-otras'), bs[0].a, Math.min(bs[bs.length-1].b, addDays(dayStart(now),1)));
   document.getElementById('sum-note').innerHTML =
     `Meta: ${m} paladas por día · Paladas por hora = paladas ÷ horas triturando.<br>Toca una barra para ver el detalle.`;
 }
@@ -1391,6 +1393,24 @@ function drawCauses(box, a, b){
     <p class="chart-sub">De mayor a menor tiempo detenido · total ${hm(tot)}</p>${picker}
     <div class="pareto">${rows.map(([k, ms])=>`<span class="pl">${esc(k)}</span>
       <span class="pb"><i style="width:${Math.max(1, ms / max * 100)}%"></i></span>
+      <span class="pv">${hm(ms)}</span>`).join('')}</div>`;
+}
+
+/* What "Otras actividades" is made of, for the same days as the causes
+   (the whole period, or the bar tapped in "Horas por actividad"). */
+function drawOthers(box, a, b){
+  const sel = causeSel && causeSel.period === period ? causeSel : null;
+  if(sel){ a = Math.max(a, sel.a); b = Math.min(b, sel.b) }
+  const g = GROUPS.find(x=>x.id === 'otras');
+  const rows = g.of.map(id=>[stateOf(id).name, state.tramos.filter(t=>t.estado === id).reduce((z, t)=>z + msIn(t, a, b), 0)])
+    .filter(r=>r[1] >= 30000).sort((x, y)=>y[1] - x[1]);
+  const title = `Otras actividades · ${sel ? sel.name : PERIOD_NAME[period]}`;
+  if(!rows.length){ box.innerHTML = `<p class="chart-title">${esc(title)}</p><p class="empty">Sin otras actividades ${sel ? 'en lo elegido' : 'en este período'}.</p>`; return }
+  const tot = rows.reduce((z, r)=>z + r[1], 0), max = rows[0][1];
+  box.innerHTML = `<p class="chart-title">${esc(title)}</p>
+    <p class="chart-sub">De mayor a menor tiempo · total ${hm(tot)}</p>
+    <div class="pareto">${rows.map(([k, ms])=>`<span class="pl">${esc(k)}</span>
+      <span class="pb"><i style="width:${Math.max(1, ms / max * 100)}%;background:${g.col}"></i></span>
       <span class="pv">${hm(ms)}</span>`).join('')}</div>`;
 }
 
