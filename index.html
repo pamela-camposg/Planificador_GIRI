@@ -888,7 +888,7 @@ footer.footer{ border-top:1px solid var(--z200); background:#fff }
    │  Left empty, the planner still works, but each device keeps its own copy.│
    └──────────────────────────────────────────────────────────────────────────┘ */
 /* Shown in the footer: makes it obvious which file is published. */
-const VERSION = 'v43 · 29-10-2026';
+const VERSION = 'v44 · 27-11-2026';
 
 const SHEET_URL = 'https://script.google.com/macros/s/AKfycbw0s8-WtDRGzto8Wl2AhjlvDPemw9uFWkCijktv-dB8R4ymbB6tHc3l7EBnR91cOmoMXg/exec';
 
@@ -909,11 +909,11 @@ const DOCKS = [
 ];
 
 /* How the load comes in. Optional: it can be left blank. */
-const FORMATS = ['PALLET', 'MAXISACO', 'GRANEL', 'PISO CAMINANTE'];
+const FORMATS = ['PALLET', 'MAXISACO', 'FARDOS', 'GRANEL', 'PISO CAMINANTE'];
 
-/* Where each format is actually handled. Pallets and maxisacas are moved in the
-   yard, so they never compete for the unloading front with bulk loads. */
-const PATIO_FORMATS = ['PALLET', 'MAXISACO'];
+/* Where each format is actually handled. Pallets, maxisacos and bales are moved
+   in the yard, so they never compete for the unloading front with bulk loads. */
+const PATIO_FORMATS = ['PALLET', 'MAXISACO', 'FARDOS'];
 
 /* A booking is either material coming in or material being collected. */
 const MOVES = [
@@ -1101,6 +1101,15 @@ function isPickup(r){ return r.tipo === 'retiro' }
    and stored in `t`, so every total, the Excel and the spreadsheet keep
    working without knowing about any of this. */
 function isBale(name){ return /^FARDO/.test(String(name || '').toUpperCase()) }
+/* A line is counted in bales when the waste itself is bales, or when the
+   format says the load arrives as bales. */
+function itemInBales(i){
+  return isBale(i && i.r) || String((i && i.fmt) || '').toUpperCase() === 'FARDOS';
+}
+function rowInBales(row){
+  const sel = row.querySelector('.it-fmt');
+  return isBale(rowName(row)) || (sel && sel.value.toUpperCase() === 'FARDOS');
+}
 const BALE_WEIGHT = 0.36;                           // t per bale
 function baleWeight(){ return BALE_WEIGHT }
 function baleCount(i){
@@ -1108,7 +1117,7 @@ function baleCount(i){
   return Math.round((parseFloat(i.t) || 0) / baleWeight());   // older records
 }
 function totalBales(r){
-  return itemsOf(r).reduce((s,i)=> s + (isBale(i.r) ? baleCount(i) : 0), 0);
+  return itemsOf(r).reduce((s,i)=> s + (itemInBales(i) ? baleCount(i) : 0), 0);
 }
 /* MAXISACA was renamed MAXISACO; older records are fixed on the way in so
    the patio rule and the reports keep matching. */
@@ -1129,7 +1138,7 @@ function normalizeBaleTons(){
   state.reservas.forEach(r=>{
     if(!Array.isArray(r.items)) return;
     r.items.forEach(i=>{
-      if(!isBale(i.r) || i.q == null) return;
+      if(!itemInBales(i) || i.q == null) return;
       const t = Math.round(baleCount(i) * BALE_WEIGHT * 100) / 100;
       if(i.t !== t){ i.t = t; n++ }
     });
@@ -1259,7 +1268,7 @@ function wasteSummary(r){
 }
 /* A bale line reads "40 fardos (≈ 14,4 t)"; everything else reads in tons. */
 function itemAmount(i){
-  if(isBale(i.r)){
+  if(itemInBales(i)){
     const q = baleCount(i);
     return q ? `${q} fardo${q===1?'':'s'} (≈ ${fmtNum(parseFloat(i.t)||0)} t)` : '';
   }
@@ -2010,8 +2019,8 @@ function renderClashNotice(){
     </div>
     <div class="cn-body">
       <p>Camiones que ocupan el mismo lugar a la misma hora, o que caen en un horario
-         bloqueado. Los pallets y maxisacos van a patio, así que no compiten con granel
-         ni piso caminante. Se queda con la hora quien agendó a tiempo; entre esos, el
+         bloqueado. Los pallets, maxisacos y fardos van a patio, así que no compiten
+         con granel ni piso caminante. Se queda con la hora quien agendó a tiempo; entre esos, el
          cliente con hora crítica; y si están iguales, el que agendó primero.</p>
       <ul>${items}${itemsBloq}</ul>
     </div>`;
@@ -2292,7 +2301,7 @@ function wasteRow(valor, amount, escrito, fmt){
   const fmtOpts = ['<option value="">cómo llega</option>']
     .concat(FORMATS.map(f=>`<option value="${f}"${f===fmt?' selected':''}>${f.toLowerCase()}</option>`)).join('');
   row.insertAdjacentHTML('beforeend',
-    `<select class="it-fmt" title="Cómo llega la carga. Pallet y maxisaco se descargan en patio; granel y piso caminante ocupan el frente de descarga.">${fmtOpts}</select>
+    `<select class="it-fmt" title="Cómo llega la carga. Pallet, maxisaco y fardos se descargan en patio; granel y piso caminante ocupan el frente de descarga.">${fmtOpts}</select>
      <input type="number" class="it-ton" min="0" step="0.1" value="${amount!==''&&amount!=null?amount:''}">
      <span class="it-unit"></span>
      <button type="button" class="row-remove" title="Quitar este residuo">×</button>`);
@@ -2314,6 +2323,8 @@ function wasteRow(valor, amount, escrito, fmt){
   if(txt) txt.addEventListener('input', ()=>{ syncUnit(); updateWasteTotal() });
   row.querySelector('.it-fmt').addEventListener('change', ()=>{
     row.classList.remove('falta-fmt');
+    rowSetUnit(row);        /* FARDOS asks for a count instead of tonnes */
+    updateWasteTotal();
     checkClash();
   });
   row.querySelector('.it-ton').addEventListener('input', updateWasteTotal);
@@ -2342,7 +2353,7 @@ function markMissingFormats(){
   if(primero) primero.focus();
 }
 function rowSetUnit(row){
-  const bale = isBale(rowName(row));
+  const bale = rowInBales(row);
   const inp  = row.querySelector('.it-ton');
   row.classList.toggle('is-bale', bale);
   row.querySelector('.it-unit').textContent = bale ? 'fardos' : 't';
@@ -2358,7 +2369,7 @@ function renderWasteRows(list){
   l.forEach(i=>{
     const known = !i.r || WASTE_RESIMPLE.includes(i.r) || WASTE_GENERAL.includes(i.r)
                      || (state.listas.residuos||[]).map(v=>v.toUpperCase()).includes(i.r);
-    const amount = isBale(i.r) ? (baleCount(i) || '') : i.t;
+    const amount = itemInBales(i) ? (baleCount(i) || '') : i.t;
     box.appendChild(wasteRow(i.r, amount, false && !known, i.fmt));
   });
   updateWasteTotal();
@@ -2394,7 +2405,7 @@ function readWasteRows(){
     const r = rowName(f);
     const v = parseFloat(f.querySelector('.it-ton').value) || 0;
     const fmt = f.querySelector('.it-fmt').value || '';
-    if(isBale(r)){
+    if(isBale(r) || fmt.toUpperCase() === 'FARDOS'){
       const q = Math.max(0, Math.round(v));
       return { r, q, t: Math.round(q * baleWeight() * 100) / 100, fmt };
     }
@@ -2405,7 +2416,7 @@ function updateWasteTotal(){
   let t = 0, fardos = 0;
   document.querySelectorAll('#f-waste .waste-row').forEach(f=>{
     const v = parseFloat(f.querySelector('.it-ton').value) || 0;
-    if(isBale(rowName(f))){ fardos += Math.round(v); t += Math.round(v) * baleWeight() }
+    if(rowInBales(f)){ fardos += Math.round(v); t += Math.round(v) * baleWeight() }
     else t += v;
   });
   document.getElementById('f-total').textContent = fmtNum(t);
@@ -2491,8 +2502,8 @@ function saveBooking(){
   const sinFmt = obj.items.filter(i=>!i.fmt);
   if(sinFmt.length){
     toast(sinFmt.length > 1
-      ? 'Falta indicar cómo llega cada carga: pallet, maxisaco, granel o piso caminante.'
-      : `Falta indicar cómo llega ${sinFmt[0].r.toLowerCase()}: pallet, maxisaco, granel o piso caminante.`, true);
+      ? 'Falta indicar cómo llega cada carga: pallet, maxisaco, fardos, granel o piso caminante.'
+      : `Falta indicar cómo llega ${sinFmt[0].r.toLowerCase()}: pallet, maxisaco, fardos, granel o piso caminante.`, true);
     markMissingFormats();
     return;
   }
@@ -2796,7 +2807,7 @@ function detailRows(list){
         DAY_NAMES[(fromISO(r.fecha).getDay()+6)%7],
         dock(r.nave).name, hhmm(r.ini), hhmm(r.ini+r.dur), r.dur,
         r.cliente, it.r||'', it.fmt||'',
-        isBale(it.r) ? baleCount(it) : '',
+        itemInBales(it) ? baleCount(it) : '',
         parseFloat(it.t)||0, total, truckCount(r), r.veh||'',
         r.estado==='tentativo'?'Por confirmar':'Confirmado',
         r.quien||'', bookedDate(r), bookedClock(r),
